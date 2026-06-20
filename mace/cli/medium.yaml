@@ -1,0 +1,48 @@
+
+name: medium
+seed: 0
+
+train_file: /home/dchry/projects/DATA/WMoSSe_final.xyz
+valid_fraction: 0.1
+
+E0s: average
+energy_key: energy
+forces_key: forces
+virials_key: virial
+stress_key: stress
+model: MACE
+hidden_irreps: "32x0e + 32x1o"
+num_interactions: 2
+correlation: 1
+max_L: 1
+r_max: 6.0
+
+batch_size: 32
+valid_batch_size: 32
+max_num_epochs: 300
+lr: 0.005
+amsgrad: true
+default_dtype: float64
+device: cuda
+
+loss: virials
+energy_weight: 0.1
+forces_weight: 2.0
+virials_weight: 1.0
+
+weight_decay: 0.0
+ema: false
+clip_grad: 1000.0
+eval_interval: 1
+restart_latest: False
+
+clip_grad: 1000.0
+scheduler: ReduceLROnPlateau
+scheduler_patience: 10
+lr_factor: 0.8
+eval_interval: 1
+restart_latest: false
+clip_grad: 1000.0
+
+
+
