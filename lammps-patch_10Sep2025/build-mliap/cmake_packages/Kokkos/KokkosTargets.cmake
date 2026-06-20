@@ -1,0 +1,1 @@
+include(/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/KokkosTargets.cmake)

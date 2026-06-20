@@ -1,0 +1,18 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/core/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/core/src/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/containers/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/containers/src/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/algorithms/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/algorithms/src/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/simd/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/simd/src/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/example/cmake_install.cmake",
+		"/home/dchry/projects/mace/lammps-patch_10Sep2025/build-mliap/lib/kokkos/benchmarks/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

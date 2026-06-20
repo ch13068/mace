@@ -1,0 +1,1 @@
+#define LAMMPS_VERSION "10 Sep 2025"
