@@ -1,116 +1,255 @@
+# -*- coding: utf-8 -*-
 import numpy as np
 import matplotlib.pyplot as plt
-import re
-from collections import defaultdict
+from sklearn.metrics import r2_score, mean_absolute_error
+import json
 
-def parse_xyz_advanced(filename, energy_key):
-    data = []
-    with open(filename, "r") as f:
-        lines = f.readlines()
+# Ορισμός των δύο αρχείων
+dft_file = "/home/dchry/projects/DATA/WMoSSe_final.xyz"
+pred_file = "prediction.xyz"
+
+# -----------------------------
+# PLOT STYLE CONFIGURATION
+# -----------------------------
+plt.rcParams.update({
+    "font.size": 34,
+    "axes.labelsize": 38,
+    "axes.titlesize": 40,
+    "axes.titleweight": "bold",
+
+    "xtick.labelsize": 32,
+    "ytick.labelsize": 32,
+
+    "legend.fontsize": 30,
+
+    "figure.dpi": 200,
+    "savefig.dpi": 800,
+
+    "axes.grid": True,
+    "grid.alpha": 0.3
+})
+
+def get_float(line, key):
+    try:
+        return float(line.split(key)[1].split()[0].replace('"', ''))
+    except:
+        return None
+
+
+def get_lattice_volume(header):
+    """Υπολογίζει τον όγκο της κυψελίδας (Volume) από το Lattice string."""
+    try:
+        lat_str = header.split('Lattice="')[1].split('"')[0]
+        v = np.fromstring(lat_str, sep=" ").reshape(3, 3)
+        return np.abs(np.linalg.det(v))
+    except:
+        return None
+
+
+def parse_both_xyz(dft_path, pred_path):
+    E_dft, E_pred = [], []
+    F_dft, F_pred = [], []
+    V_dft, V_pred = [], []
+
+    with open(dft_path) as f_dft, open(pred_path) as f_pred:
+        lines_dft = f_dft.readlines()
+        lines_pred = f_pred.readlines()
 
     i = 0
-    while i < len(lines):
-        line = lines[i].strip()
-        if not line or not line.isdigit():
+    while i < min(len(lines_dft), len(lines_pred)):
+        if lines_dft[i].strip().isdigit():
+            n = int(lines_dft[i])
+            header_dft = lines_dft[i+1]
+            header_pred = lines_pred[i+1]
+
+            # --- ENERGIES ---
+            e_dft = get_float(header_dft, "energy=")
+            e_pred = get_float(header_pred, "MACE_energy=")
+
+            # --- VIRIALS / STRESS ---
+            v_dft_val = None
+            v_pred_val = None
+
+            if "virial=" in header_dft:
+                try:
+                    v = header_dft.split('virial="')[1].split('"')[0]
+                    v_dft_val = np.fromstring(v, sep=" ")
+                except:
+                    pass
+
+            if "MACE_stress=" in header_pred:
+                try:
+                    v = header_pred.split('MACE_stress="')[1].split('"')[0]
+                    if "_JSON" in v:
+                        v = v.replace("_JSON", "").strip()
+                        stress_matrix = np.array(json.loads(v))
+                        
+                        # Υπολογισμός Volume
+                        vol = get_lattice_volume(header_pred)
+                        if vol is not None:
+                            # ΔΙΟΡΘΩΣΗ: Το stress είναι ήδη σε eV/A^3, οπότε Virial = - Stress * Volume
+                            virial_matrix = - stress_matrix * vol
+                            v_pred_val = virial_matrix.flatten()
+                except:
+                    pass
+
+            # Κρατάμε το frame αν υπάρχουν δεδομένα και στα δύο αρχεία
+            if e_dft is not None and e_pred is not None:
+                E_dft.append(e_dft)
+                E_pred.append(e_pred)
+
+            if v_dft_val is not None and v_pred_val is not None:
+                V_dft.append(v_dft_val)
+                V_pred.append(v_pred_val)
+
+            # --- FORCES ---
+            block_dft = lines_dft[i+2 : i+2+n]
+            block_pred = lines_pred[i+2 : i+2+n]
+
+            dft_f, pred_f = [], []
+
+            for l_dft, l_pred in zip(block_dft, block_pred):
+                p_dft = l_dft.split()
+                p_pred = l_pred.split()
+
+                if len(p_dft) >= 7:
+                    dft_f.append([float(p_dft[4]), float(p_dft[5]), float(p_dft[6])])
+
+                if len(p_pred) >= 7:
+                    pred_f.append([float(p_pred[4]), float(p_pred[5]), float(p_pred[6])])
+
+            if len(dft_f) == n and len(pred_f) == n:
+                F_dft.append(np.array(dft_f).flatten())
+                F_pred.append(np.array(pred_f).flatten())
+
+            i += n + 2
+        else:
             i += 1
-            continue
-            
-        natoms = int(line)
-        header = lines[i + 1]
 
-        # 1. Energy extraction
-        e_match = re.search(energy_key + r"=([-\d\.eE+]+)", header)
-        energy = float(e_match.group(1)) if e_match else None
+    return (
+        np.array(E_dft), np.array(E_pred),
+        np.concatenate(F_dft) if F_dft else np.array([]),
+        np.concatenate(F_pred) if F_pred else np.array([]),
+        np.concatenate(V_dft) if V_dft else np.array([]),
+        np.concatenate(V_pred) if V_pred else np.array([])
+    )
 
-        # 2. Config Type extraction
-        ct_match = re.search(r"config_type=([^\s]+)", header)
-        ct = ct_match.group(1).strip("\"'") if ct_match else "unknown"
 
-        # 3. Species extraction
-        frame_species = set()
-        for j in range(i + 2, i + 2 + natoms):
-            atom_line = lines[j].split()
-            if atom_line:
-                frame_species.add(atom_line[0])
+# -----------------------------
+# PLOT FUNCTION
+# -----------------------------
+def parity_plot(x, y, title, filename, unit, smart_zoom=False):
+    if len(x) == 0 or len(y) == 0 or len(x) != len(y):
+        print(f"Skipping {title} (empty or mismatched size: {len(x)} vs {len(y)})")
+        return
 
-        data.append({
-            'energy': energy,
-            'config_type': ct,
-            'species': ", ".join(sorted(list(frame_species))),
-            'species_set': frame_species
-        })
-        i += natoms + 2
-        
-    return data
+    fig, ax = plt.subplots(figsize=(10, 10), dpi=800)
 
-# --- LOAD DATA ---
-print("Reading files... ⏳")
-true_data = parse_xyz_advanced("/home/dchry/projects/DATA/WMoSSe_final.xyz", "energy")
-pred_data = parse_xyz_advanced("prediction.xyz", "MACE_energy")
+    # Scatter plot με στυλ tab:blue
+    ax.scatter(
+        x, y,
+        s=75,
+        alpha=0.8,
+        color='tab:blue',
+        edgecolors='none',
+        zorder=3
+    )
 
-# --- FRAME-BY-FRAME ANALYSIS ---
-all_results = []
-frames_above_30 = 0
-species_above_30 = set()
+    # Limits
+    if smart_zoom:
+        min_val = np.percentile(x, 0)
+        max_val = np.percentile(x, 100)
+    else:
+        min_val = min(x.min(), y.min())
+        max_val = max(x.max(), y.max())
 
-for idx, (t, p) in enumerate(zip(true_data, pred_data)):
-    error = abs(p['energy'] - t['energy'])
-    
-    res = {
-        'frame_id': idx,
-        'type': t['config_type'] if t['config_type'] != "unknown" else p['config_type'],
-        'error': error,
-        'atoms': t['species']
-    }
-    all_results.append(res)
-    
-    # Check for threshold
-    if error > 30:
-        frames_above_30 += 1
-        species_above_30.update(t['species_set'])
+    pad = 0.05 * (max_val - min_val) if max_val != min_val else 1.0
+    limits = [min_val - pad, max_val + pad]
 
-# Sort by error
-all_results.sort(key=lambda x: x['error'], reverse=True)
+    # Διαγώνιος Parity line
+    ax.plot(
+        limits, limits,
+        'k--',
+        lw=1.5,
+        alpha=0.7,
+        zorder=1
+    )
 
-# --- RESULTS ---
-print("\n" + "!"*50)
-print(f"⚠️  Βρέθηκαν {frames_above_30} configs με σφάλμα > 30 eV")
-print(f"🧪 Στοιχεία σε αυτές τις δομές: {', '.join(sorted(list(species_above_30)))}")
-print("!"*50 + "\n")
+    ax.set_xlim(limits)
+    ax.set_ylim(limits)
+    ax.set_aspect('equal')
 
-header = f"{'Frame ID':<10} | {'Config Type':<40} | {'Error (eV)':<12} | {'Atoms'}"
-separator = "-" * 85
+    ax.set_xlabel(f"DFT Reference ({unit})")
+    ax.set_ylabel(f"MACE Prediction ({unit})")
+    ax.tick_params(axis='both',which='major',labelsize=32)
+    ax.set_title("")
 
-print("="*85)
-print(f"{'TOP 100 WORST INDIVIDUAL CONFIGURATIONS':^85}")
-print("="*85)
-print(header)
-print(separator)
+    # Metrics
+    r2 = r2_score(x, y)
+    mae = mean_absolute_error(x, y)
 
-for f in all_results[:100]:
-    print(f"{f['frame_id']:<10} | {f['type']:<40} | {f['error']:<12.4f} | {f['atoms']}")
-print("="*85)
+    stats_text = (
+        f"R$^2$: {r2:.4f}\n"
+        f"MAE: {mae:.2e}"
+    )
 
-# Save to file
-with open("worst_configs_report.txt", "w") as fout:
-    fout.write(f"SUMMARY\n")
-    fout.write(f"Configs with error > 30 eV: {frames_above_30}\n")
-    fout.write(f"Species involved: {', '.join(sorted(list(species_above_30)))}\n\n")
-    fout.write(header + "\n")
-    fout.write(separator + "\n")
-    for f in all_results[:100]:
-        fout.write(f"{f['frame_id']:<10} | {f['type']:<40} | {f['error']:<12.4f} | {f['atoms']}\n")
+    ax.text(
+        0.05, 0.95,
+        stats_text,
+        fontsize=40,
+        transform=ax.transAxes,
+        verticalalignment='top',
+        bbox=dict(
+            boxstyle="round,pad=0.5",
+            facecolor='white',
+            alpha=0.8,
+            edgecolor='gray'
+        )
+    )
 
-# --- PLOTTING ---
-true_E = np.array([d['energy'] for d in true_data])
-pred_E = np.array([d['energy'] for d in pred_data])
-plt.figure(figsize=(10, 8))
-plt.scatter(true_E, pred_E, alpha=0.5, c=np.abs(pred_E - true_E), cmap='magma')
-plt.colorbar(label='Absolute Error (eV)')
-m_val, M_val = true_E.min(), true_E.max()
-plt.plot([m_val, M_val], [m_val, M_val], 'r--')
-plt.xlabel("Reference Energy (eV)")
-plt.ylabel("Predicted Energy (eV)")
-plt.savefig("energy_parity_frames.png", dpi=300)
+    plt.tight_layout()
 
-print(f"\n✅ Η ανάλυση σώθηκε στο: worst_configs_report.txt")
+    plt.savefig(
+        f"{filename}.png",
+        dpi=800,
+    )
+    plt.savefig(
+        f"{filename}.pdf",
+    )
+    plt.close()
+
+
+# -----------------------------
+# RUN
+# -----------------------------
+print("Reading both files...")
+E_dft, E_pred, F_dft, F_pred, V_dft, V_pred = parse_both_xyz(dft_file, pred_file)
+
+print(f"Loaded {len(E_dft)} energy pairs, {len(F_dft)} force components, {len(V_dft)} virial components.")
+
+print("Energy...")
+parity_plot(
+    E_dft, E_pred,
+    "Energy Parity",
+    "energy_parity",
+    unit="eV",
+    smart_zoom=True
+)
+
+print("Forces...")
+parity_plot(
+    F_dft, F_pred,
+    "Forces Parity",
+    "forces_parity",
+    unit="eV/Å"
+)
+
+print("Virials...")
+parity_plot(
+    V_dft, V_pred,
+    "Virial Parity",
+    "virial_parity",
+    unit="eV/A$^3$"
+)
+
+print("Done! All parity plots saved.")

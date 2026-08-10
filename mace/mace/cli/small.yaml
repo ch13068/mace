@@ -36,8 +36,8 @@ clip_grad: 1000.0
 patience: 10
 restart_latest: False
 
-scheduler: ReduceLROnPlateau
-scheduler_patience: 10
+#scheduler: ReduceLROnPlateau
+#scheduler_patience: 10
 lr_factor: 0.8
 eval_interval: 1
 
