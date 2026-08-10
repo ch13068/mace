@@ -40,3 +40,4 @@ dist/
 *.png
 /scripts
 *.cube
+lammps-patch_10Sep2025/build-mliap/liblammps.so.0
